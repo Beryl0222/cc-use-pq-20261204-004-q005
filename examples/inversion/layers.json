@@ -1,0 +1,95 @@
+{
+  "id": "north-ridge-county-layers",
+  "name": "北岭县域夜间多海拔层标记",
+  "blendKm": 1.2,
+  "evidence": {
+    "minStations": 2,
+    "minSpreadM": 120,
+    "z": 1.96,
+    "maxResidualC": 1.5,
+    "pairSpreadM": 200
+  },
+  "regions": [
+    {
+      "id": "valley",
+      "geometry": {
+        "type": "polygon",
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            12,
+            0
+          ],
+          [
+            0,
+            12
+          ]
+        ]
+      }
+    },
+    {
+      "id": "slope",
+      "geometry": {
+        "type": "polygon",
+        "points": [
+          [
+            12,
+            0
+          ],
+          [
+            20,
+            0
+          ],
+          [
+            20,
+            20
+          ],
+          [
+            0,
+            20
+          ],
+          [
+            0,
+            12
+          ]
+        ]
+      }
+    }
+  ],
+  "layers": [
+    {
+      "id": "cold-pool",
+      "name": "谷底冷空气层",
+      "regions": [
+        "valley"
+      ],
+      "lowerM": -500,
+      "upperM": 350,
+      "lapsePerKm": 7
+    },
+    {
+      "id": "warm-inversion",
+      "name": "半山逆温暖层",
+      "regions": [
+        "valley",
+        "slope"
+      ],
+      "lowerM": 350,
+      "upperM": 900,
+      "lapsePerKm": 10
+    },
+    {
+      "id": "free-air",
+      "name": "山顶以上正常递减层",
+      "regions": [
+        "slope"
+      ],
+      "lowerM": 900,
+      "upperM": 9000,
+      "lapsePerKm": -6.5
+    }
+  ]
+}

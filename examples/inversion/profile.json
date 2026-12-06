@@ -1,0 +1,13 @@
+{
+  "id": "inversion-night",
+  "rangeKm": 18,
+  "crossRangeKm": 14,
+  "azimuthDegrees": 0,
+  "sill": 6,
+  "nugget": 0.05,
+  "lapsePerKm": -6.5,
+  "horizonKm": 30,
+  "neighbors": 8,
+  "minNeighbors": 3,
+  "maxStdDev": 5
+}

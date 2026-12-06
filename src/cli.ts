@@ -16,16 +16,24 @@ import { coverage } from './operator/coverage.js';
 import { calibrate } from './validation/calibration.js';
 import { inventory,subset } from './data/selection.js';
 import { atomic,bounded,Reports } from './storage/reports.js';
+import { analyzeLayers,layerTransect,layerValidation,readLayerPlan,type ProfileMode } from './layers/index.js';
 
 const commands={
   surface:'--data DATA --profile MODEL --time UTC [--tile N --cache N --out FILE]',
   explain:'--data DATA --profile MODEL --time UTC --x KM --y KM --elevation M',
-  validate:'--data DATA --profile MODEL --time UTC [--mode station|zone --z N]',
+  validate:'--data DATA --profile MODEL --time UTC [--mode station|zone --z N] [--layers PLAN]',
   compare:'--data DATA --profiles MODELS --time UTC [--mode station|zone --share N]',
   changes:'--data DATA --profile MODEL --from UTC --to UTC [--threshold N --z N --minimum N --diagonal 0|1]',
   timeline:'--data DATA --profile MODEL --times UTC,UTC [--threshold N]',
   variogram:'--data DATA --profile MODEL --time UTC --edges N,N [--direction N --tolerance N --estimated 0|1]',
-  transect:'--data DATA --profile MODEL --time UTC --route FILE [--spacing KM --gradient N --z N]',
+  transect:'--data DATA --profile MODEL --time UTC --route FILE [--spacing KM --gradient N --z N] [--layers PLAN --out FILE]',
+  'layer-route':'--data DATA --layers PLAN --time UTC --route FILE [--profile MODEL] [--spacing KM --gradient N --z N --minimum N --basis auto|default|layered] [--out FILE]',
+  review:'layer-route 的别名（层位路线复核）：参数同 layer-route',
+  'inversion-route':'layer-route 的别名（逆温路线复核）：参数同 layer-route',
+  layers:'--data DATA --layers PLAN --time UTC [--profile MODEL] [--z N] [--out FILE]',
+  layer:'layers 的别名：--data DATA --layers PLAN --time UTC [--profile MODEL] [--z N] [--out FILE]',
+  'layer-check':'layers 的别名（层证据分析）：参数同 layers',
+  inversion:'layers 的别名：--data DATA --layers PLAN --time UTC [--profile MODEL] [--z N] [--out FILE]',
   surveillance:'--data DATA --profile MODEL --stations ID,ID [--gap HOURS --signal N]',
   sensitivity:'--data DATA --profile MODEL --time UTC --x KM --y KM --elevation M [--threshold N]',
   altitude:'--data DATA --profile MODEL --time UTC --x KM --y KM --elevation M --low N --high N --offsets N,N',
@@ -96,6 +104,12 @@ function model(args:Args) {
   return readModel(json(args.take('--profile')));
 }
 
+/** 未提供 --profile 时的内置默认参数，等价于 README 记录的单一天气尺度口径。 */
+function defaultModel() {
+  return readModel({id:'layer-default',rangeKm:20,crossRangeKm:20,azimuthDegrees:0,
+    sill:9,nugget:.04,lapsePerKm:-6.5,horizonKm:200,neighbors:12,minNeighbors:3,maxStdDev:5});
+}
+
 function single(args:Args) {
   return {observations:inputs(args),profile:model(args),time:instant(args.take('--time'),'time')};
 }
@@ -148,7 +162,12 @@ export function run(words:string[]):unknown {
       const {observations,profile,time}=single(args);
       const selected=mode(args);
       const z=args.num('--z',1.96);
+      const layersPath=args.take('--layers','');
       args.end();
+      if(layersPath) {
+        const plan=readLayerPlan(json(layersPath));
+        return layerValidation(observations,profile,time,plan,selected,z);
+      }
       return validation(observations,profile,time,selected,z);
     }
     case 'compare': {
@@ -198,8 +217,70 @@ export function run(words:string[]):unknown {
       const route=records(json(args.take('--route')),2,50,'route').map(point);
       const options={spacing:args.num('--spacing',5),minimumGradient:args.num('--gradient',.2),
         z:args.num('--z',1.96),minimumSegments:args.whole('--minimum',1)};
+      const layersPath=args.take('--layers','');
+      const output=args.take('--out','');
       args.end();
-      return transect(observations,profile,time,route,options);
+      if(layersPath) {
+        const plan=readLayerPlan(json(layersPath));
+        const report=layerTransect(observations,profile,time,route,plan,options);
+        if(output) {
+          atomic(output,JSON.stringify(report)+'\n');
+          return {output,kind:report.kind,length:report.length,mode:report.mode,
+            activeProfile:report.activeProfile,counts:report.counts};
+        }
+        return report;
+      }
+      const report=transect(observations,profile,time,route,options);
+      if(output) {
+        atomic(output,JSON.stringify(report)+'\n');
+        return {output,length:report.length,counts:report.counts};
+      }
+      return report;
+    }
+    case 'layer-route':
+    case 'review':
+    case 'inversion-route': {
+      const observations=inputs(args);
+      const profileText=args.take('--profile','');
+      const profile=profileText?readModel(json(profileText)):defaultModel();
+      const time=instant(args.take('--time'),'time');
+      const route=records(json(args.take('--route')),2,50,'route').map(point);
+      const plan=readLayerPlan(json(args.take('--layers')));
+      const basis=args.take('--basis','auto') as ProfileMode;
+      requireThat(basis==='auto'||basis==='default'||basis==='layered','basis','使用 auto、default 或 layered');
+      const options={spacing:args.num('--spacing',5),minimumGradient:args.num('--gradient',.2),
+        z:args.num('--z',1.96),minimumSegments:args.whole('--minimum',1),mode:basis};
+      const output=args.take('--out','');
+      args.end();
+      const report=layerTransect(observations,profile,time,route,plan,options);
+      if(output) {
+        atomic(output,JSON.stringify(report)+'\n');
+        return {output,kind:report.kind,length:report.length,mode:report.mode,
+          activeProfile:report.activeProfile,counts:report.counts,crossings:report.boundaryCrossings.length};
+      }
+      return report;
+    }
+    case 'layers':
+    case 'layer':
+    case 'layer-check':
+    case 'inversion': {
+      const observations=inputs(args);
+      const plan=readLayerPlan(json(args.take('--layers')));
+      const time=instant(args.take('--time'),'time');
+      const profileText=args.take('--profile','');
+      if(profileText) {
+        readModel(json(profileText)); // 仅校验模型口径；层证据本身只依赖同期站点
+      }
+      const z=args.num('--z',plan.evidence.z);
+      const output=args.take('--out','');
+      args.end();
+      const report=analyzeLayers(observations,plan,time,z);
+      if(output) {
+        atomic(output,JSON.stringify(report)+'\n');
+        return {output,plan:report.planId,time:report.time,mode:report.mode,
+          reliable:report.reliableIds,counts:report.counts};
+      }
+      return report;
     }
     case 'surveillance': {
       const observations=inputs(args);
